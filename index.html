@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MessageTrace｜A/B 訊息追蹤</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0d1524;--panel:#17243a;--line:#344762;--muted:#a9bad0;--accent:#55d6be}
+    *{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;max-width:1200px;margin:auto;padding:1.25rem;background:var(--bg);color:#edf4ff}
+    h1,h2,h3,p{margin:.25rem 0 .75rem}h1{font-size:1.8rem}h2{font-size:1.1rem}.muted{color:var(--muted)}
+    section,.peer{background:var(--panel);border:1px solid var(--line);border-radius:.8rem;padding:1rem;margin:.8rem 0}
+    .peers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}.peer{margin:0;border-top:4px solid var(--accent)}
+    .row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}input,select,button{font:inherit;padding:.55rem .7rem;border:1px solid var(--line);border-radius:.45rem;background:#101b2c;color:inherit}
+    input.message{flex:1;min-width:130px}button{cursor:pointer;background:#1c3850}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
+    .state{font-size:.85rem;color:var(--muted)}.state.online{color:var(--accent)}.chat,.trace{height:240px;overflow:auto;border:1px solid var(--line);border-radius:.5rem;padding:.35rem;margin-top:.65rem}
+    .entry{padding:.5rem;border-bottom:1px solid #293a53;overflow-wrap:anywhere}.entry small{display:block;color:var(--muted)}.entry.received{background:#20334a}.entry.sent{background:#172a3d}
+    .trace{height:220px}.tools{display:flex;gap:.5rem;flex-wrap:wrap}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto;background:#0c1421;padding:.8rem;border-radius:.5rem}
+    @media(max-width:700px){.peers{grid-template-columns:1fr}body{padding:.75rem}}
+  </style>
+</head>
+<body>
+  <h1>MessageTrace <span class="muted">A ↔ B 訊息與事件追蹤</span></h1>
+  <p class="muted">兩個角色使用獨立 WebSocket；接收端自動回 ACK，重送訊息以 Message ID 去重。</p>
+  <main class="peers">
+    <section class="peer" data-role="A">
+      <h2>Client A</h2><div class="row"><button class="connect">連線 A</button><span class="state">尚未連線</span></div>
+      <div class="row" style="margin-top:.65rem"><input class="message" maxlength="10000" placeholder="輸入訊息給 B"><button class="send">送出至 B</button></div>
+      <div class="chat" aria-label="A 聊天內容" aria-live="polite"></div>
+    </section>
+    <section class="peer" data-role="B">
+      <h2>Client B</h2><div class="row"><button class="connect">連線 B</button><span class="state">尚未連線</span></div>
+      <div class="row" style="margin-top:.65rem"><input class="message" maxlength="10000" placeholder="輸入訊息給 A"><button class="send">送出至 A</button></div>
+      <div class="chat" aria-label="B 聊天內容" aria-live="polite"></div>
+    </section>
+  </main>
+  <section>
+    <h2>全域事件追蹤</h2><p class="muted">點選訊息 ID 查詢該訊息的完整事件；ACK、重送與診斷結果會追加在此。</p>
+    <div class="row"><button id="refreshEvents">重新載入事件</button><label>事件上限 <select id="eventLimit"><option>50</option><option selected>100</option><option>250</option><option>500</option></select></label><span id="eventCount" class="muted">尚未載入事件</span></div>
+    <div id="trace" class="trace" aria-live="polite"></div>
+  </section>
+  <section>
+    <h2>故障注入與診斷</h2>
+    <div class="tools">
+      <label>目標 <select id="faultTarget"><option>A</option><option selected>B</option></select></label>
+      <label>故障 <select id="faultKind"><option value="disconnect">連線中斷</option><option value="timeout">回應逾時</option><option value="overload">資源過載</option></select></label>
+      <button id="inject">注入故障</button><button id="clearFault" disabled>清除目前故障</button>
+      <button id="diagnose">重新診斷</button>
+    </div>
+    <pre id="report" aria-live="polite">診斷報告會顯示在此。</pre>
+  </section>
+<script>
+const sockets = {A:null,B:null};
+const seen = new Set();
+const deliveryRows = new Map();
+const traceEventIds = new Set();
+const activeFaults = new Map();
+const $ = (selector, root=document) => root.querySelector(selector);
+const $$ = (selector, root=document) => [...root.querySelectorAll(selector)];
+const trace = $('#trace');
+function traceLine(label, messageId, detail='') {
+  const row=document.createElement('div'); row.className='entry';
+  const text=document.createElement('span'); text.textContent=`${label} ${detail}`;
+  row.append(text);
+  if(messageId){
+    const link=document.createElement('button'); link.textContent=`ID ${messageId}`;
+    link.onclick=()=>queryMessage(messageId); row.append(' ',link);
+  }
+  trace.prepend(row);
+}
+function renderStoredEvents(events){
+  trace.replaceChildren();
+  traceEventIds.clear();
+  for(const event of events){
+    if(traceEventIds.has(event.id))continue;
+    traceEventIds.add(event.id);
+    const detail=event.simulated?'模擬事件':'';
+    traceLine(`${event.type} · ${new Date(event.timestamp*1000).toLocaleTimeString()}`,event.message_id,`${event.source||'system'} → ${event.target||'all'} ${detail}`);
+  }
+  $('#eventCount').textContent=`已載入 ${traceEventIds.size} 筆事件`;
+}
+async function refreshEvents(){
+  const limit=$('#eventLimit').value;
+  const response=await fetch(`/api/events?limit=${encodeURIComponent(limit)}`);
+  if(!response.ok)throw new Error(`事件查詢失敗 (${response.status})`);
+  renderStoredEvents(await response.json());
+}
+function queryMessage(messageId){
+  fetch(`/api/messages/${encodeURIComponent(messageId)}`).then(r=>r.json()).then(data=>{
+    $('#report').textContent=JSON.stringify(data,null,2);
+    traceLine('查詢事件',messageId,`${data.events.length} 筆`);
+  });
+}
+function connect(panel){
+  const role=panel.dataset.role; const old=sockets[role];
+  if(old) old.close();
+  const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws/${role}`);
+  sockets[role]=ws;
+  const state=$('.state',panel);
+  state.textContent='連線中…'; state.classList.remove('online');
+  ws.onopen=()=>{state.textContent=`${role} 已連線`;state.classList.add('online');traceLine('連線',null,role)};
+  ws.onclose=()=>{if(sockets[role]===ws){state.textContent=`${role} 已斷線`;state.classList.remove('online')}traceLine('斷線',null,role)};
+  ws.onerror=()=>traceLine('WebSocket 錯誤',null,role);
+  ws.onmessage=event=>{
+    let msg; try{msg=JSON.parse(event.data)}catch{return}
+    if(msg.type==='message'){
+      const messageId=msg.message_id;
+      // Always ACK a replay; only suppress its repeated visible chat row.
+      if(!seen.has(messageId)){
+        seen.add(messageId);
+        const entry=document.createElement('div'); entry.className='entry received';
+        const body=document.createElement('span'); body.textContent=`${msg.sender}：${msg.body}`;
+        const id=document.createElement('small'); id.textContent=`Message ID ${messageId} · 第 ${msg.attempt||1} 次傳送`;
+        entry.append(body,id); $('.chat',panel).append(entry);
+        traceLine(`${role} 收到`,messageId,`來自 ${msg.sender}`);
+      }else traceLine(`${role} 去重`,messageId,'重送不重複顯示');
+      ws.send(JSON.stringify({type:'ack',message_id:messageId}));
+      traceLine(`${role} 已送出 ACK`,messageId);
+    }else if(msg.type==='ack_result') traceLine('接收端 ACK 結果',msg.message_id,msg.status);
+    else if(msg.type==='delivery_status'){
+      traceLine('送達狀態',msg.message_id,msg.status);
+      const status=deliveryRows.get(msg.message_id);if(status)status.textContent=`狀態：${msg.status}`;
+    }
+    else if(msg.type==='error') traceLine('訊息錯誤',null,msg.error);
+  };
+}
+$$('.peer').forEach(panel=>{
+  $('.connect',panel).onclick=()=>connect(panel);
+  const send=()=>{
+    const role=panel.dataset.role, ws=sockets[role], input=$('.message',panel), body=input.value.trim();
+    if(!body||!ws||ws.readyState!==WebSocket.OPEN){traceLine('尚未連線',null,`請先連線 ${role}`);return}
+    ws.send(JSON.stringify({type:'send',recipient:role==='A'?'B':'A',body}));
+    const entry=document.createElement('div');entry.className='entry sent';
+    const text=document.createElement('span');text.textContent=`${role}：${body}`;
+    const status=document.createElement('small');status.textContent='狀態：等待轉送';
+    entry.append(text,status);$('.chat',panel).append(entry);input.value='';
+    // Associate the next transport confirmation by retaining a short-lived pending row.
+    const onStatus=event=>{
+      const message=JSON.parse(event.data);
+      if(message.type==='delivery_status'&&message.status==='FORWARDED'){
+        deliveryRows.set(message.message_id,status);ws.removeEventListener('message',onStatus);
+      }
+    };
+    ws.addEventListener('message',onStatus);
+  };
+  $('.send',panel).onclick=send;
+  $('.message',panel).addEventListener('keydown',event=>{if(event.key==='Enter')send()});
+});
+$('#inject').onclick=async()=>{
+  const target=$('#faultTarget').value,kind=$('#faultKind').value;
+  const response=await fetch('/api/faults',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({target,kind})});
+  const result=await response.json();$('#report').textContent=JSON.stringify(result,null,2);
+  if(response.ok){activeFaults.set(target,result.fault_id);$('#clearFault').disabled=false;traceLine('已注入故障',null,`${target} · ${kind}`)}
+};
+$('#clearFault').onclick=async()=>{
+  const target=$('#faultTarget').value,faultId=activeFaults.get(target);if(!faultId)return;
+  const response=await fetch(`/api/faults/${encodeURIComponent(faultId)}`,{method:'DELETE'}),result=await response.json();
+  $('#report').textContent=JSON.stringify(result,null,2);activeFaults.delete(target);$('#clearFault').disabled=true;
+  traceLine('已清除故障',null,target);
+};
+$('#diagnose').onclick=async()=>{
+  const response=await fetch(`/api/diagnostics?target=${encodeURIComponent($('#faultTarget').value)}`),report=await response.json();
+  $('#report').textContent=JSON.stringify(report,null,2);traceLine('重新診斷',null,`${report.diagnoses.length} 條規則命中`);
+};
+$('#refreshEvents').onclick=()=>refreshEvents().catch(error=>{$('#eventCount').textContent=error.message});
+refreshEvents().catch(error=>{$('#eventCount').textContent=error.message});
+</script>
+</body>
+</html>
