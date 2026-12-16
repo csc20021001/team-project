@@ -1,462 +1,167 @@
 <!doctype html>
 <html lang="zh-Hant">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MessageTrace｜訊息追蹤</title>
-<style>
-  :root { color-scheme: dark; font: 16px/1.55 system-ui, sans-serif; color: #e8eef6; background: #0c1622; }
-  * { box-sizing: border-box; }
-  body { margin: 0; }
-  main { max-width: 74rem; margin: auto; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; }
-  header, .heading, .controls { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
-  header, .heading { justify-content: space-between; }
-  header { border-bottom: 1px solid #30465e; padding-bottom: 1rem; margin-bottom: 1.25rem; }
-  h1, h2, h3, p { margin: 0; }
-  h1 { font-size: clamp(1.6rem, 5vw, 2.45rem); }
-  h2 { font-size: 1.2rem; }
-  h3 { font-size: 1rem; }
-  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-  section { min-width: 0; padding: 1rem; background: #132234; border: 1px solid #30465e; border-radius: .75rem; }
-  main > section, .tools { margin-top: 1rem; }
-  form, .results { margin-top: .75rem; }
-  label { display: grid; gap: .25rem; }
-  button, input, textarea, select { font: inherit; border: 1px solid #4c6581; border-radius: .4rem; padding: .45rem .7rem; }
-  input, textarea, select { color: inherit; background: #0c1622; min-width: 0; }
-  textarea { width: 100%; resize: vertical; margin-bottom: .5rem; }
-  button { background: #83e5d1; color: #10251f; cursor: pointer; font-weight: 650; }
-  button:disabled { opacity: .55; cursor: default; }
-  :focus-visible { outline: 2px solid #ffce79; outline-offset: 3px; }
-  .secondary, .id { color: #a8efdf; background: transparent; }
-  .id { text-align: left; overflow-wrap: anywhere; font: .85rem ui-monospace, monospace; }
-  .badge { border: 1px solid #4c6581; border-radius: 1rem; padding: .12rem .55rem; font-size: .85rem; }
-  .ok { color: #83e5d1; }
-  .simulated, .error { color: #ffce79; }
-  .muted, time { color: #b5c6d9; font-size: .9rem; }
-  .error:not(:empty) { margin-top: .5rem; }
-  .entries { list-style: none; padding: 0; margin: .65rem 0 0; }
-  .entries > li { border-top: 1px solid #30465e; padding: .6rem 0; overflow-wrap: anywhere; }
-  .messages { max-height: 15rem; overflow: auto; }
-  .body { white-space: pre-wrap; }
-  pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .35rem 0 0; font-size: .85rem; }
-  table { width: 100%; border-collapse: collapse; margin-top: .5rem; text-align: left; }
-  td, th { padding: .4rem; border-bottom: 1px solid #30465e; overflow-wrap: anywhere; }
-  [hidden] { display: none !important; }
-  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
-</style>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MessageTrace｜A/B 訊息追蹤</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0d1524;--panel:#17243a;--line:#344762;--muted:#a9bad0;--accent:#55d6be}
+    *{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;max-width:1200px;margin:auto;padding:1.25rem;background:var(--bg);color:#edf4ff}
+    h1,h2,h3,p{margin:.25rem 0 .75rem}h1{font-size:1.8rem}h2{font-size:1.1rem}.muted{color:var(--muted)}
+    section,.peer{background:var(--panel);border:1px solid var(--line);border-radius:.8rem;padding:1rem;margin:.8rem 0}
+    .peers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}.peer{margin:0;border-top:4px solid var(--accent)}
+    .row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}input,select,button{font:inherit;padding:.55rem .7rem;border:1px solid var(--line);border-radius:.45rem;background:#101b2c;color:inherit}
+    input.message{flex:1;min-width:130px}button{cursor:pointer;background:#1c3850}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
+    .state{font-size:.85rem;color:var(--muted)}.state.online{color:var(--accent)}.chat,.trace{height:240px;overflow:auto;border:1px solid var(--line);border-radius:.5rem;padding:.35rem;margin-top:.65rem}
+    .entry{padding:.5rem;border-bottom:1px solid #293a53;overflow-wrap:anywhere}.entry small{display:block;color:var(--muted)}.entry.received{background:#20334a}.entry.sent{background:#172a3d}
+    .trace{height:220px}.tools{display:flex;gap:.5rem;flex-wrap:wrap}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto;background:#0c1421;padding:.8rem;border-radius:.5rem}
+    @media(max-width:700px){.peers{grid-template-columns:1fr}body{padding:.75rem}}
+  </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>MessageTrace 訊息追蹤</h1>
-    <span id="health" class="badge" role="status">正在檢查服務</span>
-  </header>
-  <div id="peers" class="grid"></div>
-  <template id="peer-template">
-    <section>
-      <div class="heading"><h2></h2><span class="connection badge" role="status"></span></div>
-      <form>
-        <label><span class="recipient"></span><textarea required maxlength="10000" rows="2"></textarea></label>
-        <div class="controls">
-          <button class="send" disabled>傳送</button>
-          <button class="reconnect secondary" type="button">重新連線</button>
-        </div>
-        <p class="error" role="alert"></p>
-      </form>
-      <ul class="messages entries" aria-label="訊息紀錄"></ul>
+  <h1>MessageTrace <span class="muted">A ↔ B 訊息與事件追蹤</span></h1>
+  <p class="muted">兩個角色使用獨立 WebSocket；接收端自動回 ACK，重送訊息以 Message ID 去重。</p>
+  <main class="peers">
+    <section class="peer" data-role="A">
+      <h2>Client A</h2><div class="row"><button class="connect">連線 A</button><span class="state">尚未連線</span></div>
+      <div class="row" style="margin-top:.65rem"><input class="message" maxlength="10000" placeholder="輸入訊息給 B"><button class="send">送出至 B</button></div>
+      <div class="chat" aria-label="A 聊天內容" aria-live="polite"></div>
     </section>
-  </template>
-  <section aria-labelledby="trace-title">
-    <div class="heading">
-      <h2 id="trace-title">訊息與事件時間軸</h2>
-      <button id="trace-refresh" class="secondary" type="button" disabled>重新整理</button>
-    </div>
-    <p id="trace-status" class="muted" role="status">點選訊息 ID 查看詳情。</p>
-    <div id="trace" class="results"></div>
+    <section class="peer" data-role="B">
+      <h2>Client B</h2><div class="row"><button class="connect">連線 B</button><span class="state">尚未連線</span></div>
+      <div class="row" style="margin-top:.65rem"><input class="message" maxlength="10000" placeholder="輸入訊息給 A"><button class="send">送出至 A</button></div>
+      <div class="chat" aria-label="B 聊天內容" aria-live="polite"></div>
+    </section>
+  </main>
+  <section>
+    <h2>全域事件追蹤</h2><p class="muted">點選訊息 ID 查詢該訊息的完整事件；ACK、重送與診斷結果會追加在此。</p>
+    <div class="row"><button id="refreshEvents">重新載入事件</button><label>事件上限 <select id="eventLimit"><option>50</option><option selected>100</option><option>250</option><option>500</option></select></label><span id="eventCount" class="muted">尚未載入事件</span></div>
+    <div id="trace" class="trace" aria-live="polite"></div>
   </section>
-  <div class="grid tools">
-    <section aria-labelledby="fault-title">
-      <div class="heading">
-        <h2 id="fault-title">故障注入</h2>
-        <button id="fault-refresh" class="secondary" type="button">重新整理</button>
-      </div>
-      <form id="fault-form">
-        <div class="controls">
-          <label>目標<select name="target"><option>A</option><option>B</option></select></label>
-          <label>故障類型<select name="kind">
-            <option value="disconnect">斷線</option><option value="timeout">逾時</option><option value="overload">超載</option>
-          </select></label>
-          <label data-kind="timeout" hidden>延遲秒數<input name="delay_seconds" type="number" min="0" max="3600" step="any" value="0" required disabled></label>
-          <label data-kind="overload" hidden>負載<input name="load" type="number" min="0" max="1" step="any" value="1" required disabled></label>
-          <label data-kind="overload" hidden>門檻<input name="threshold" type="number" min="0" max="1" step="any" value="0.8" required disabled></label>
-          <button id="fault-submit">注入故障</button>
-        </div>
-      </form>
-      <p id="fault-error" class="error" role="alert"></p>
-      <ul id="faults" class="entries"></ul>
-    </section>
-    <section aria-labelledby="diagnosis-title">
-      <h2 id="diagnosis-title">診斷</h2>
-      <form id="diagnosis-form" class="controls">
-        <label>訊息 ID<input name="message_id" type="text"></label>
-        <label>目標<select name="target"><option value="">全部</option><option>A</option><option>B</option></select></label>
-        <button id="diagnosis-submit">執行診斷</button>
-      </form>
-      <p id="diagnosis-error" class="error" role="alert"></p>
-      <div id="diagnosis" class="results"></div>
-    </section>
-  </div>
-</main>
+  <section>
+    <h2>故障注入與診斷</h2>
+    <div class="tools">
+      <label>目標 <select id="faultTarget"><option>A</option><option selected>B</option></select></label>
+      <label>故障 <select id="faultKind"><option value="disconnect">連線中斷</option><option value="timeout">回應逾時</option><option value="overload">資源過載</option></select></label>
+      <button id="inject">注入故障</button><button id="clearFault" disabled>清除目前故障</button>
+      <button id="diagnose">重新診斷</button>
+    </div>
+    <pre id="report" aria-live="polite">診斷報告會顯示在此。</pre>
+  </section>
 <script>
-"use strict";
-
-const byId = id => document.getElementById(id);
-const served = location.protocol === "http:" || location.protocol === "https:";
-const kindNames = new Map([["disconnect", "斷線"], ["timeout", "逾時"], ["overload", "超載"]]);
-
-function element(tag, value, className) {
-  const node = document.createElement(tag);
-  if (value != null) node.textContent = String(value);
-  if (className) node.className = className;
-  return node;
-}
-
-async function api(path, options) {
-  const response = await fetch(path, options);
-  const data = await response.json();
-  if (!response.ok) {
-    const detail = Array.isArray(data.detail) ?
-      data.detail.map(issue => [issue.loc?.join("."), issue.msg].filter(Boolean).join("：")).join("；") :
-      data.detail;
-    throw new Error(`HTTP ${response.status}${detail ? " · " + detail : ""}`);
-  }
-  return data;
-}
-
-async function loadHealth() {
-  const health = byId("health");
-  try {
-    const data = await api("/api/health");
-    const roles = data.connected_roles.join("、") || "無";
-    health.textContent = `${data.service} · ${data.status === "ok" ? "正常" : data.status} · 已連線角色 ${roles}`;
-    health.classList.toggle("ok", data.status === "ok");
-  } catch (error) {
-    health.textContent = `服務無法連線 · ${error.message}`;
-    health.classList.remove("ok");
-  }
-}
-
-function messageLink(id) {
-  const button = element("button", id, "id");
-  button.type = "button";
-  button.addEventListener("click", () => showTrace(id, true));
-  return button;
-}
-
-function addPeer(role, recipient) {
-  const panel = byId("peer-template").content.firstElementChild.cloneNode(true);
-  const form = panel.querySelector("form");
-  const body = panel.querySelector("textarea");
-  const connection = panel.querySelector(".connection");
-  const send = panel.querySelector(".send");
-  const reconnect = panel.querySelector(".reconnect");
-  const error = panel.querySelector(".error");
-  const messages = panel.querySelector(".messages");
-  const entries = new Map();
-  let socket;
-
-  panel.querySelector("h2").textContent = `角色 ${role}`;
-  panel.querySelector(".recipient").textContent = `傳給 ${recipient}`;
-  byId("peers").append(panel);
-
-  function connectionState(label, open) {
-    connection.textContent = label;
-    connection.classList.toggle("ok", open);
-    send.disabled = !open;
-  }
-
-  function record(id, direction, content) {
-    if (entries.has(id)) return entries.get(id);
-    const row = element("li");
-    const heading = element("div", null, "controls");
-    const status = element("span", null, "badge");
-    heading.append(element("span", direction), status, messageLink(id));
-    row.append(heading);
-    if (content != null) row.append(element("p", content, "body"));
-    messages.prepend(row);
-    entries.set(id, status);
-    return status;
-  }
-
-  function receive(event) {
-    let data;
-    try {
-      data = JSON.parse(event.data);
-    } catch {
-      error.textContent = "收到無法解析的訊息。";
-      return;
-    }
-    const id = data.message_id;
-    if (data.type === "message") {
-      const status = record(id, `來自 ${data.sender}`, data.body);
-      if (!status.textContent) status.textContent = "已收到";
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type: "ack", message_id: id}));
-    } else if (data.type === "delivery_status") {
-      const status = record(id, `傳給 ${recipient}`);
-      if (status.textContent !== "ACKED") status.textContent = data.status;
-      if (selectedMessage === id) showTrace(id);
-    } else if (data.type === "ack_result") {
-      const status = entries.get(id);
-      const alreadyAcked = data.reason === "already_acked";
-      if (status) status.textContent = alreadyAcked ? "ACKED" : data.status;
-      if (data.status === "REJECTED" && !alreadyAcked) error.textContent = `確認失敗 · ${data.reason}`;
-      if (selectedMessage === id) showTrace(id);
-    } else if (data.type === "error") {
-      error.textContent = `傳輸錯誤 · ${data.error}`;
-    }
-  }
-
-  function connect() {
-    connectionState("連線中", false);
-    reconnect.disabled = true;
-    error.textContent = "";
-    const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-    socket = new WebSocket(`${scheme}//${location.host}/ws/${role}`);
-    socket.addEventListener("open", () => {
-      connectionState("已連線", true);
-      loadHealth();
-    });
-    socket.addEventListener("message", receive);
-    socket.addEventListener("error", () => {
-      error.textContent = "WebSocket 連線失敗。";
-    });
-    socket.addEventListener("close", event => {
-      connectionState(event.code === 4001 ? "已被新連線取代" : "已斷線", false);
-      reconnect.disabled = false;
-      loadHealth();
-    });
-  }
-
-  reconnect.addEventListener("click", connect);
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    if (socket?.readyState !== WebSocket.OPEN) return;
-    if (!body.value.trim()) {
-      error.textContent = "請輸入訊息內容。";
-      return;
-    }
-    socket.send(JSON.stringify({type: "send", recipient, body: body.value}));
-    body.value = "";
-    error.textContent = "";
-    body.focus();
-  });
-
-  if (served) connect();
-  else {
-    connectionState("未連線", false);
-    reconnect.disabled = true;
-  }
-}
-
-function formatTime(timestamp) {
-  if (timestamp == null) return "";
-  const date = new Date(typeof timestamp === "number" ? timestamp * 1000 : timestamp);
-  return Number.isNaN(date.getTime()) ? String(timestamp) : date.toLocaleString("zh-TW");
-}
-
-function eventList(events) {
-  if (!events.length) return element("p", "沒有事件。", "muted");
-  const list = element("ol", null, "entries");
-  for (const event of events) {
-    const item = element("li");
-    const heading = element("div", null, "controls");
-    heading.append(element("strong", event.type), element("time", formatTime(event.timestamp)));
-    if (event.simulated) heading.append(element("strong", "模擬事件", "badge simulated"));
-    item.append(heading, element("p", `${event.source ?? "—"} → ${event.target ?? "—"} · ${event.id}`, "muted"));
-    if (event.details && Object.keys(event.details).length) item.append(element("pre", JSON.stringify(event.details, null, 2)));
-    list.append(item);
-  }
-  return list;
-}
-
-let selectedMessage;
-let traceRequest = 0;
-async function showTrace(id, selected = false) {
-  const request = ++traceRequest;
-  const status = byId("trace-status");
-  const trace = byId("trace");
-  selectedMessage = id;
-  byId("trace-refresh").disabled = false;
-  if (selected) {
-    byId("diagnosis-form").elements.message_id.value = id;
-    trace.replaceChildren();
-  }
-  status.textContent = "正在讀取訊息…";
-  try {
-    const {message, events} = await api(`/api/messages/${encodeURIComponent(id)}`);
-    if (request !== traceRequest) return;
-    status.textContent = message.id;
-    trace.replaceChildren(
-      element("h3", `${message.sender} → ${message.recipient} · ${message.status}`),
-      element("p", message.body, "body"),
-      element("p", formatTime(message.created), "muted"),
-      eventList(events)
-    );
-  } catch (error) {
-    if (request === traceRequest) status.textContent = `讀取失敗 · ${error.message}`;
-  }
-}
-byId("trace-refresh").addEventListener("click", () => showTrace(selectedMessage));
-
-const faultForm = byId("fault-form");
-const faultFields = [...faultForm.querySelectorAll("[data-kind]")];
-const faultError = byId("fault-error");
-let faultBusy = false;
+const sockets = {A:null,B:null};
+const seen = new Set();
+const deliveryRows = new Map();
+const traceEventIds = new Set();
 const activeFaults = new Map();
-
-function updateFaultFields() {
-  for (const label of faultFields) {
-    label.hidden = label.dataset.kind !== faultForm.elements.kind.value;
-    label.querySelector("input").disabled = label.hidden;
+const $ = (selector, root=document) => root.querySelector(selector);
+const $$ = (selector, root=document) => [...root.querySelectorAll(selector)];
+const trace = $('#trace');
+function traceLine(label, messageId, detail='') {
+  const row=document.createElement('div'); row.className='entry';
+  const text=document.createElement('span'); text.textContent=`${label} ${detail}`;
+  row.append(text);
+  if(messageId){
+    const link=document.createElement('button'); link.textContent=`ID ${messageId}`;
+    link.onclick=()=>queryMessage(messageId); row.append(' ',link);
   }
+  trace.prepend(row);
 }
-faultForm.elements.kind.addEventListener("change", updateFaultFields);
-
-function renderFaults(faults) {
-  const list = byId("faults");
-  list.replaceChildren();
-  if (!faults.size) list.append(element("li", "目前沒有作用中的故障。", "muted"));
-  for (const fault of faults.values()) {
-    const row = element("li");
-    const heading = element("div", null, "heading");
-    const clear = element("button", "清除", "secondary");
-    clear.type = "button";
-    clear.addEventListener("click", () => changeFault(async () => {
-      await api(`/api/faults/${encodeURIComponent(fault.fault_id)}`, {method: "DELETE"});
-      activeFaults.delete(fault.fault_id);
-      renderFaults(activeFaults);
-    }));
-    heading.append(element("strong", `${fault.target} · ${kindNames.get(fault.kind) ?? fault.kind}`), clear);
-    row.append(heading, element("p", fault.fault_id, "muted"));
-    if (Object.keys(fault.params).length) row.append(element("pre", JSON.stringify(fault.params)));
-    list.append(row);
+function renderStoredEvents(events){
+  trace.replaceChildren();
+  traceEventIds.clear();
+  for(const event of events){
+    if(traceEventIds.has(event.id))continue;
+    traceEventIds.add(event.id);
+    const detail=event.simulated?'模擬事件':'';
+    traceLine(`${event.type} · ${new Date(event.timestamp*1000).toLocaleTimeString()}`,event.message_id,`${event.source||'system'} → ${event.target||'all'} ${detail}`);
   }
+  $('#eventCount').textContent=`已載入 ${traceEventIds.size} 筆事件`;
 }
-
-async function refreshFaults() {
-  const events = await api("/api/events?limit=500");
-  for (const {type, target, details} of events) {
-    const id = details?.fault_id;
-    if (!id) continue;
-    if (type === "FAULT_INJECTED") {
-      activeFaults.set(id, {fault_id: id, target, kind: details.kind, params: details.params ?? {}});
-    } else if (type === "FAULT_CLEARED") {
-      activeFaults.delete(id);
-    }
-  }
-  renderFaults(activeFaults);
+async function refreshEvents(){
+  const limit=$('#eventLimit').value;
+  const response=await fetch(`/api/events?limit=${encodeURIComponent(limit)}`);
+  if(!response.ok)throw new Error(`事件查詢失敗 (${response.status})`);
+  renderStoredEvents(await response.json());
 }
-
-async function changeFault(operation) {
-  if (faultBusy) return;
-  faultBusy = true;
-  byId("fault-submit").disabled = true;
-  byId("fault-refresh").disabled = true;
-  faultError.textContent = "";
-  try {
-    await operation();
-    await refreshFaults();
-  } catch (error) {
-    faultError.textContent = error.message;
-  } finally {
-    byId("fault-submit").disabled = false;
-    byId("fault-refresh").disabled = false;
-    faultBusy = false;
-  }
-}
-
-byId("fault-refresh").addEventListener("click", () => changeFault(() => {}));
-faultForm.addEventListener("submit", event => {
-  event.preventDefault();
-  const {target, kind, delay_seconds, load, threshold} = faultForm.elements;
-  const params = {};
-  if (kind.value === "timeout") params.delay_seconds = delay_seconds.valueAsNumber;
-  if (kind.value === "overload") {
-    params.load = load.valueAsNumber;
-    params.threshold = threshold.valueAsNumber;
-    if (params.load <= params.threshold) {
-      faultError.textContent = "負載必須大於門檻。";
-      return;
-    }
-  }
-  changeFault(async () => {
-    const fault = await api("/api/faults", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({target: target.value, kind: kind.value, params})
-    });
-    activeFaults.set(fault.fault_id, fault);
-    renderFaults(activeFaults);
+function queryMessage(messageId){
+  fetch(`/api/messages/${encodeURIComponent(messageId)}`).then(r=>r.json()).then(data=>{
+    $('#report').textContent=JSON.stringify(data,null,2);
+    traceLine('查詢事件',messageId,`${data.events.length} 筆`);
   });
-});
-
-function renderDiagnosis({diagnoses, recommendations}) {
-  const result = byId("diagnosis");
-  result.replaceChildren(element("h3", "命中規則"));
-  if (!diagnoses.length) result.append(element("p", "沒有命中規則。", "muted"));
-  for (const hit of diagnoses) {
-    const rule = element("div", null, "results");
-    rule.append(element("strong", `${hit.rule} · ${hit.title}`), element("p", hit.recommendation), eventList(hit.evidence));
-    result.append(rule);
-  }
-  const table = element("table");
-  const headings = table.createTHead().insertRow();
-  for (const label of ["規則", "故障", "修復建議"]) {
-    const heading = element("th", label);
-    heading.scope = "col";
-    headings.append(heading);
-  }
-  const rows = table.createTBody();
-  for (const entry of recommendations) {
-    const row = rows.insertRow();
-    for (const value of [entry.rule, kindNames.get(entry.fault) ?? entry.fault, `${entry.title} · ${entry.action}`]) {
-      row.append(element("td", value));
+}
+function connect(panel){
+  const role=panel.dataset.role; const old=sockets[role];
+  if(old) old.close();
+  const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws/${role}`);
+  sockets[role]=ws;
+  const state=$('.state',panel);
+  state.textContent='連線中…'; state.classList.remove('online');
+  ws.onopen=()=>{state.textContent=`${role} 已連線`;state.classList.add('online');traceLine('連線',null,role)};
+  ws.onclose=()=>{if(sockets[role]===ws){state.textContent=`${role} 已斷線`;state.classList.remove('online')}traceLine('斷線',null,role)};
+  ws.onerror=()=>traceLine('WebSocket 錯誤',null,role);
+  ws.onmessage=event=>{
+    let msg; try{msg=JSON.parse(event.data)}catch{return}
+    if(msg.type==='message'){
+      const messageId=msg.message_id;
+      // Always ACK a replay; only suppress its repeated visible chat row.
+      if(!seen.has(messageId)){
+        seen.add(messageId);
+        const entry=document.createElement('div'); entry.className='entry received';
+        const body=document.createElement('span'); body.textContent=`${msg.sender}：${msg.body}`;
+        const id=document.createElement('small'); id.textContent=`Message ID ${messageId} · 第 ${msg.attempt||1} 次傳送`;
+        entry.append(body,id); $('.chat',panel).append(entry);
+        traceLine(`${role} 收到`,messageId,`來自 ${msg.sender}`);
+      }else traceLine(`${role} 去重`,messageId,'重送不重複顯示');
+      ws.send(JSON.stringify({type:'ack',message_id:messageId}));
+      traceLine(`${role} 已送出 ACK`,messageId);
+    }else if(msg.type==='ack_result') traceLine('接收端 ACK 結果',msg.message_id,msg.status);
+    else if(msg.type==='delivery_status'){
+      traceLine('送達狀態',msg.message_id,msg.status);
+      const status=deliveryRows.get(msg.message_id);if(status)status.textContent=`狀態：${msg.status}`;
     }
-  }
-  result.append(element("h3", "修復建議表", "results"), table);
+    else if(msg.type==='error') traceLine('訊息錯誤',null,msg.error);
+  };
 }
-
-byId("diagnosis-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const submit = byId("diagnosis-submit");
-  const error = byId("diagnosis-error");
-  const params = new URLSearchParams(new FormData(event.currentTarget));
-  for (const [key, value] of [...params]) {
-    if (value.trim()) params.set(key, value.trim());
-    else params.delete(key);
-  }
-  submit.disabled = true;
-  error.textContent = "";
-  byId("diagnosis").replaceChildren();
-  try {
-    renderDiagnosis(await api(params.size ? `/api/diagnostics?${params}` : "/api/diagnostics"));
-  } catch (failure) {
-    error.textContent = failure.message;
-  } finally {
-    submit.disabled = false;
-  }
+$$('.peer').forEach(panel=>{
+  $('.connect',panel).onclick=()=>connect(panel);
+  const send=()=>{
+    const role=panel.dataset.role, ws=sockets[role], input=$('.message',panel), body=input.value.trim();
+    if(!body||!ws||ws.readyState!==WebSocket.OPEN){traceLine('尚未連線',null,`請先連線 ${role}`);return}
+    ws.send(JSON.stringify({type:'send',recipient:role==='A'?'B':'A',body}));
+    const entry=document.createElement('div');entry.className='entry sent';
+    const text=document.createElement('span');text.textContent=`${role}：${body}`;
+    const status=document.createElement('small');status.textContent='狀態：等待轉送';
+    entry.append(text,status);$('.chat',panel).append(entry);input.value='';
+    // Associate the next transport confirmation by retaining a short-lived pending row.
+    const onStatus=event=>{
+      const message=JSON.parse(event.data);
+      if(message.type==='delivery_status'&&message.status==='FORWARDED'){
+        deliveryRows.set(message.message_id,status);ws.removeEventListener('message',onStatus);
+      }
+    };
+    ws.addEventListener('message',onStatus);
+  };
+  $('.send',panel).onclick=send;
+  $('.message',panel).addEventListener('keydown',event=>{if(event.key==='Enter')send()});
 });
-
-addPeer("A", "B");
-addPeer("B", "A");
-updateFaultFields();
-if (served) {
-  loadHealth();
-  changeFault(() => {});
-} else {
-  byId("health").textContent = "本機預覽 · 請從 MessageTrace 服務開啟以使用 API";
-  for (const id of ["fault-submit", "fault-refresh", "diagnosis-submit"]) byId(id).disabled = true;
-}
+$('#inject').onclick=async()=>{
+  const target=$('#faultTarget').value,kind=$('#faultKind').value;
+  const response=await fetch('/api/faults',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({target,kind})});
+  const result=await response.json();$('#report').textContent=JSON.stringify(result,null,2);
+  if(response.ok){activeFaults.set(target,result.fault_id);$('#clearFault').disabled=false;traceLine('已注入故障',null,`${target} · ${kind}`)}
+};
+$('#clearFault').onclick=async()=>{
+  const target=$('#faultTarget').value,faultId=activeFaults.get(target);if(!faultId)return;
+  const response=await fetch(`/api/faults/${encodeURIComponent(faultId)}`,{method:'DELETE'}),result=await response.json();
+  $('#report').textContent=JSON.stringify(result,null,2);activeFaults.delete(target);$('#clearFault').disabled=true;
+  traceLine('已清除故障',null,target);
+};
+$('#diagnose').onclick=async()=>{
+  const response=await fetch(`/api/diagnostics?target=${encodeURIComponent($('#faultTarget').value)}`),report=await response.json();
+  $('#report').textContent=JSON.stringify(report,null,2);traceLine('重新診斷',null,`${report.diagnoses.length} 條規則命中`);
+};
+$('#refreshEvents').onclick=()=>refreshEvents().catch(error=>{$('#eventCount').textContent=error.message});
+refreshEvents().catch(error=>{$('#eventCount').textContent=error.message});
 </script>
 </body>
 </html>

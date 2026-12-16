@@ -1,0 +1,33 @@
+軟體工程 期末專案
+第六組｜MessageTrace 訊息追蹤系統
+
+本資料夾為軟體工程期末專案的程式碼，依《第六組_分工.docx》分成四位組員各自負責的部分：
+
+組員一 許智崴｜通訊後端與連線
+  FastAPI 服務、健康檢查、WebSocket A/B 連線管理（角色驗證、重複連線、斷線清理）、
+  雙向訊息路由、重新連線補送、查詢 API
+  檔案：messagetrace/team1_transport/app.py、tests/test_team1_transport.py
+
+組員二｜資料儲存與重送策略
+  SQLite、訊息 ID、事件紀錄、ACK 驗證、逾時、重送與補送
+  檔案：messagetrace/team2_store/store.py、routes.py、tests/test_team2_store.py、tests/conftest.py
+
+組員三 陳劭齊｜故障注入與規則式診斷
+  US-01 故障注入與清除（連線中斷、回應逾時、資源過載）
+  US-02 規則式診斷 R01–R03（邊界值、多規則、缺欄位與格式錯誤）
+  US-03 事件依據查詢
+  US-04 修復建議表與重新診斷
+  檔案：messagetrace/team3_diagnostics/diagnostics.py、routes.py、tests/test_team3_diagnostics.py
+
+組員四｜前端與接收端 ACK
+  A/B 聊天畫面、事件追蹤畫面、接收端 ACK、畫面去重
+  檔案：messagetrace/team4_frontend/index.html、tests/test_team4_frontend.py
+
+程式碼佔比（程式＋測試，非空白行，共 1,092 行）
+  組員一 274 行（約 25%）
+  組員二 256 行（約 23%）
+  組員三 339 行（約 31%）
+  組員四 223 行（約 20%）
+
+測試：42 項全部通過（pytest）
+啟動方式與介面說明請見「共用_專案設定與說明/README.md」。
